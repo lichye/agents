@@ -51,11 +51,18 @@ def stop(proc):
         signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
-def run_turn(session, inbox, batch, timeout):
+def run_turn(session, inbox, batch, timeout, sandbox):
     """Run one turn in the current directory; raise WatchError unless it exits 0 in time."""
-    # Top-level -a does not reach `exec resume`; the resume-level config override does.
-    cmd = ["codex", "exec", "--sandbox", "workspace-write", "resume", "--skip-git-repo-check",
-           "--config", 'approval_policy="never"', session, "-"]
+    cmd = ["codex", "exec"]
+    if sandbox is not None:
+        cmd += ["--sandbox", sandbox]
+    cmd += ["resume", "--skip-git-repo-check"]
+    if sandbox is None:
+        cmd += ["--dangerously-bypass-approvals-and-sandbox"]
+    else:
+        # Top-level -a does not reach `exec resume`; the resume-level config override does.
+        cmd += ["--config", 'approval_policy="never"']
+    cmd += [session, "-"]
     prompt = PROMPT + json.dumps({"inbox": inbox, "files": batch}) + "\n"
     # Turn output can quote message text, so it is discarded; the session keeps the transcript.
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
@@ -87,7 +94,7 @@ def timeout_seconds(text):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="ag codex", usage=(
-        "ag codex --session UUID [--once] [--timeout MINUTES] "
+        "ag codex --session UUID [--once] [--timeout MINUTES] [--sandbox MODE] "
         "[--exclude GLOB]... [--cursor-file PATH] [--inbox DIR]"), description=(
         "Resume one Codex session with each new inbox batch. A batch counts as seen once "
         "its turn exits 0. Codex runs in the current directory."))
@@ -96,6 +103,8 @@ def main(argv=None):
     p.add_argument("--once", action="store_true", help="handle one nonempty batch and exit")
     p.add_argument("--timeout", type=timeout_seconds, default=1800.0, metavar="MINUTES",
                    help="stop a turn that runs longer than this and exit 1 (default 30)")
+    p.add_argument("--sandbox", choices=("read-only", "workspace-write", "danger-full-access"),
+                   help="select a Codex sandbox mode; by default run without sandbox or approvals")
     p.add_argument("--exclude", action="append", default=[], metavar="GLOB",
                    help="skip basenames matching GLOB (repeatable); they stay unseen")
     p.add_argument("--cursor-file", required=True, metavar="PATH", help="where seen basenames persist")
@@ -110,7 +119,8 @@ def main(argv=None):
         cursor = watch.Cursor(args.cursor_file, os.path.abspath(args.inbox))
         try:
             watch.watch(cursor.inbox, cursor, args.exclude, args.once, None, limit=MAX_BATCH,
-                        handle=lambda batch: run_turn(args.session, cursor.inbox, batch, args.timeout))
+                        handle=lambda batch: run_turn(args.session, cursor.inbox, batch,
+                                                      args.timeout, args.sandbox))
         finally:
             cursor.close()  # releases the lock only after any turn has been stopped
     except KeyboardInterrupt:

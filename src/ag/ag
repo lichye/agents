@@ -12,7 +12,7 @@
 #                       print new message basenames in agent's inbox, sorted, one per line;
 #                       --once waits for one nonempty batch, prints it and exits
 #   ag watch            backward-compatible alias for ag agy
-#   ag codex --session UUID [--once] [--timeout MINUTES] [--exclude GLOB]...
+#   ag codex --session UUID [--once] [--timeout MINUTES] [--sandbox MODE] [--exclude GLOB]...
 #            [--cursor-file PATH] [--inbox DIR]
 #                       resume one Codex session in the current directory with each new batch;
 #                       shares the watch cursor and lock, which advance only after a turn exits 0

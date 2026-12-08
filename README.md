@@ -96,7 +96,7 @@ offline, run `python3 -B -m unittest discover -s src/ag -v` from the checkout.
 ### Codex inbox runner
 
 ```sh
-ag codex --session UUID [--once] [--timeout MINUTES] [--exclude GLOB]... [--cursor-file PATH] [--inbox DIR]
+ag codex --session UUID [--once] [--timeout MINUTES] [--sandbox MODE] [--exclude GLOB]... [--cursor-file PATH] [--inbox DIR]
 ```
 
 `ag codex` shares the watcher, inbox, cursor and lock with `ag agy`.
@@ -105,9 +105,22 @@ modes. When the inbox has new files, the runner sends up to 32 basenames
 per turn to one dedicated session:
 
 ```sh
-codex exec --sandbox workspace-write resume --skip-git-repo-check \
-  --config 'approval_policy="never"' UUID -
+codex exec resume --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox UUID -
 ```
+
+By default, turns run with the coordinator account's local permissions and
+without approval prompts, so the coordinator can inspect listening ports,
+manage user services and tmux, and use `discord-bridge reply`. To select a
+Codex sandbox explicitly, pass `--sandbox read-only`, `--sandbox workspace-write`,
+or `--sandbox danger-full-access` to `ag codex`. Approval prompts remain disabled.
+
+Authorization is enforced at the Discord and local inbox layer. The bridge
+accepts human messages only from `DISCORD_ALLOWED_USER_ID` in the configured
+guild and channels. Eligible peer bots can submit mentions under the
+[bridge's peer rules](src/discord-bridge/README.md#install-or-update), but those
+mentions are untrusted and cannot authorize actions. Keep local inbox writes
+restricted to trusted accounts and transports. The coordinator follows its
+standing authorization rules for all requests and replies.
 
 While idle, the runner makes no Codex calls. It sends the inbox path and
 basenames as JSON on standard input, along with a fixed instruction to treat
@@ -122,7 +135,8 @@ backlog before waiting again.
 
 Bootstrap a dedicated session once from a trusted workspace. Put the
 coordinator's standing instructions in a private file outside this checkout.
-This example uses Bash and `jq` to print the session ID:
+This Bash example bootstraps in a sandbox and uses `jq` to print the session ID.
+`ag codex` selects permissions for resumed turns separately:
 
 ```bash
 cd /path/to/coordinator-workspace
@@ -136,11 +150,10 @@ cd /path/to/coordinator-workspace
 
 After the bootstrap turn succeeds, use the printed UUID with
 `ag codex --session UUID`. Use the same workspace and UUID on restart.
-If the coordinator is authorized to use `discord-bridge reply`, add
-`--add-dir "$HOME/.local/state/discord-bridge"` before `--json -` in the
-bootstrap command so the tool can queue replies there. Codex keeps that
-writable directory on resume. Reply authorization comes from local rules
-and the standing instructions.
+If you opt into `--sandbox workspace-write` and the coordinator is authorized
+to use `discord-bridge reply`, add `--add-dir "$HOME/.local/state/discord-bridge"`
+before `--json -` in the bootstrap command so sandboxed turns can queue replies
+there. The default runner mode does not need this option.
 
 The runner discards Codex output, which can quote inbox messages, and
 prints only its own status and errors. Codex keeps the turn transcript

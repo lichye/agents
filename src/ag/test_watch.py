@@ -183,19 +183,26 @@ class BackendTests(Base):
 
     def test_arm_order_and_sleep_fallback(self):
         exe, env = self.fake_inotifywait("", fail=True)
-        sentinel = object()
+        module, sentinel = object(), object()
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(watch.shutil, "which", return_value=exe), \
-                mock.patch.object(watch, "PyinotifyWaiter", return_value=sentinel):
+                mock.patch.object(watch, "import_pyinotify", return_value=module), \
+                mock.patch.object(watch, "PyinotifyWaiter", return_value=sentinel) as backend:
             self.assertIs(watch.arm(str(self.inbox)), sentinel)  # inotifywait failed to arm
+        backend.assert_called_once_with(module, str(self.inbox))
+
+        def sleep(seconds):
+            self.assertEqual(seconds, watch.POLL)
+            self.assertFalse((self.inbox / "a.txt").exists(), "poll did not rescan the inbox")
+            self.add("a.txt")
+
+        out = io.StringIO()
         with mock.patch.object(watch.shutil, "which", return_value=None), \
-                mock.patch.dict(sys.modules, {"pyinotify": None}):
-            waiter = watch.arm(str(self.inbox))
-        self.assertIsInstance(waiter, watch.SleepWaiter)
-        self.assertFalse(waiter.stale)
-        with mock.patch.object(watch.time, "sleep") as sleep:
-            waiter.wait(watch.RESCAN)
-        sleep.assert_called_once_with(watch.POLL)
+                mock.patch.object(watch, "import_pyinotify", return_value=None), \
+                mock.patch.object(watch.time, "sleep", side_effect=sleep) as slept:
+            watch.watch(str(self.inbox), self.cursor(), [], True, out)
+        slept.assert_called_once_with(watch.POLL)
+        self.assertEqual(out.getvalue(), "a.txt\n")
 
     def test_missing_inbox_is_polled_until_it_returns(self):
         self.inbox.rmdir()

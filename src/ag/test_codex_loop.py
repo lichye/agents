@@ -106,8 +106,8 @@ class CodexLoopTests(unittest.TestCase):
         out, err = proc.communicate(timeout=30)
         self.assertEqual(proc.returncode, 128 + signal.SIGTERM)
 
-        expected = ["exec", "--sandbox", "workspace-write", "resume", "--skip-git-repo-check",
-                    "--config", 'approval_policy="never"', SESSION, "-"]
+        expected = ["exec", "resume", "--skip-git-repo-check",
+                    "--dangerously-bypass-approvals-and-sandbox", SESSION, "-"]
         turns = self.turns()
         self.assertEqual([t["argv"] for t in turns], [expected, expected])
         self.assertEqual({t["cwd"] for t in turns}, {str(self.work)})
@@ -181,10 +181,14 @@ class CodexLoopTests(unittest.TestCase):
         (inbox / "a.txt").write_text("sample\n")
         link = self.root / "bin" / "ag"
         link.symlink_to(HERE / "ag")
-        done = subprocess.run([str(link), "codex", "--once", "--session", SESSION], cwd=self.work,
+        args = [str(link), "codex", "--once", "--session", SESSION, "--sandbox", "workspace-write"]
+        done = subprocess.run(args, cwd=self.work,
                               env={**self.env, "HOME": str(home), "AG_PYTHON": sys.executable},
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([t["argv"] for t in self.turns()], [
+            ["exec", "--sandbox", "workspace-write", "resume", "--skip-git-repo-check",
+             "--config", 'approval_policy="never"', SESSION, "-"]])
         cursor = json.loads((home / ".config" / "ag" / "watch-cursor").read_text())
         self.assertEqual((cursor["inbox"], cursor["seen"]), (str(inbox), ["a.txt"]))
 
