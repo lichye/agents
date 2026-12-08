@@ -1,0 +1,17 @@
+[Unit]
+Description=Private Discord Gateway bridge for the coordinator
+After=network.target
+
+[Service]
+Type=exec
+WorkingDirectory=%h/.local/share/discord-bridge
+ExecStart=%h/.local/share/discord-bridge/venv/bin/python -I -B %h/.local/share/discord-bridge/bridge.py run
+LoadCredential=bridge.env:%h/.config/discord-bridge/env
+UMask=0077
+NoNewPrivileges=true
+Restart=on-failure
+RestartSec=15s
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=default.target

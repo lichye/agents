@@ -1,0 +1,249 @@
+#!/usr/bin/env bash
+# ag — one tmux window per project in the agent session, one pane per agent.
+#   ag                  list registered agents and whether they are running
+#   ag PROJECT          switch to the project's window in the agent session (e.g. ag demo)
+#   ag NAME             start NAME if needed (resume its conversation), then jump to its pane
+#   ag -d NAME          start NAME in the background, do not jump
+#   ag -k NAME          close NAME's pane
+#   ag -m NAME MESSAGE  deliver to NAME's inbox or send to its tmux pane, window or session
+#   ag --inbox-only NAME  deliver stdin to NAME's inbox; never send to tmux
+#   ag inbox [N]        list the latest N messages for agent (default 10, newest first)
+#   ag watch [--once] [--exclude GLOB]... [--cursor-file PATH] [--inbox DIR]
+#                       print new message basenames in agent's inbox, sorted, one per line;
+#                       --once waits for one nonempty batch, prints it and exits
+#   ag -b MESSAGE       send to running tmux agents, skipping inbox recipients
+#   ag -h              show this help
+#   NAME can be any unique prefix (ag demo-dev); Tab completes names and projects.
+# In the window: prefix + arrow moves between panes, prefix + z zooms one pane in and out.
+# Registry: ~/.config/ag/sessions.tsv (name, dir, command, note; tab separated).
+# NAME is <project>-<role>-<model><n>-<effort>; the project is the part before the first "-".
+# List inbox recipients one per line in ~/.config/ag/inbox-targets (default agent).
+# Inbox messages and their .events logs live in ~/.config/ag/inbox.
+# Inbox listing columns are sender, time, preview and path, separated by tabs.
+# ag watch remembers printed messages in ~/.config/ag/watch-cursor (mode 0600) and runs
+# watch.py beside the resolved ag with ${AG_PYTHON:-python3}.
+set -u
+REG=${AG_REGISTRY:-$HOME/.config/ag/sessions.tsv}
+INBOX_ROOT=$HOME/.config/ag/inbox
+INBOX_TARGETS=$HOME/.config/ag/inbox-targets
+SESSION=agent
+
+row()     { awk -F'\t' -v n="$1" '!/^#/ && $1==n {print; exit}' "$REG"; }
+project() { echo "${1%%-*}"; }
+pane_of() { tmux list-panes -a -F '#{pane_id} #{@agent}' 2>/dev/null | awk -v n="$1" '$2==n {print $1; exit}'; }
+project_windows() {
+  tmux list-windows -t "=$SESSION" -F '#{window_index} #{window_id} #{window_name}' 2>/dev/null |
+    awk '$1 != 0'
+}
+project_window() { project_windows | awk -v n="$1" '$3==n {print $2; exit}'; }
+inbox_targets() {
+  if [ -e "$INBOX_TARGETS" ]; then cat -- "$INBOX_TARGETS"; else printf '%s\n' agent; fi
+}
+inbox_target() { inbox_targets | grep -Fxq -- "$1"; }
+names() {
+  {
+    awk -F'\t' '!/^#/ && NF>=3 {print $1}' "$REG"
+    tmux list-panes -a -F '#{@agent}' 2>/dev/null
+    if [ "${1:-}" = inbox ]; then inbox_targets; fi
+  } | awk 'NF' | sort -u
+}
+resolve() {  # exact name, else a unique prefix of a registered or running agent; exits on an ambiguous prefix
+  local m n r x
+  if [ "${2:-}" = inbox ] && {
+    inbox_target "$1" || [ -n "$(project_window "$1")" ] || tmux has-session -t "=$1" 2>/dev/null
+  }; then
+    echo "$1"; return 0
+  fi
+  if [ -n "$(row "$1")" ] || [ -n "$(pane_of "$1")" ]; then echo "$1"; return 0; fi
+  m=$(names "${2:-}" | awk -v p="$1" 'index($0,p)==1'); n=$(grep -c . <<<"$m")
+  if [ "$n" -gt 1 ]; then  # prefer the one that is running
+    r=$(while read -r x; do [ -n "$(pane_of "$x")" ] && echo "$x"; done <<<"$m")
+    [ "$(grep -c . <<<"$r")" -eq 1 ] && { echo "$r"; return 0; }
+  fi
+  if [ "$n" -eq 1 ]; then echo "$m"
+  elif [ "$n" -gt 1 ]; then echo "ag: $1 matches multiple agents. Use a longer prefix:" >&2; sed 's/^/  /' <<<"$m" >&2; return 1
+  else echo "$1"; fi
+}
+missing() {  # Claude deletes old transcripts; refuse instead of starting a blank conversation
+  local id
+  id=$(sed -n 's/.*--resume \([0-9a-f-]\{36\}\).*/\1/p' <<<"$1")
+  [ -n "$id" ] && ! ls "$HOME"/.claude/projects/*/"$id".jsonl >/dev/null 2>&1
+}
+borders() {
+  tmux set-window-option -t "$1" pane-border-status top >/dev/null &&
+    tmux set-window-option -t "$1" pane-border-format ' #{?#{@agent},#{@agent},-} ' >/dev/null
+}
+ensure_session() {
+  local slot
+  tmux has-session -t "=$SESSION" 2>/dev/null && return 0
+  slot=$(tmux new-session -d -P -F '#{pane_id}' -s "$SESSION" -n claude -c "$1") || return 1
+  tmux set-option -p -t "$slot" @ag-reserved 1
+}
+start() (  # prints the pane id
+  local name=$1 r dir cmd p proj w
+  p=$(pane_of "$name"); [ -n "$p" ] && { echo "$p"; return 0; }
+  exec 8<"$REG" || return 1
+  flock -x 8 || return 1
+  tmux() { command tmux "$@" 8<&-; }  # keep the lock out of any new server
+  p=$(pane_of "$name"); [ -n "$p" ] && { echo "$p"; return 0; }
+  r=$(row "$name"); [ -n "$r" ] || { echo "ag: $name is missing from $REG" >&2; return 1; }
+  dir=$(cut -f2 <<<"$r"); cmd=$(cut -f3 <<<"$r"); proj=$(project "$name")
+  if missing "$cmd"; then echo "ag: Cannot start $name because its Claude session has no local record" >&2; return 1; fi
+  if [ "$name" = "$SESSION" ]; then
+    ensure_session "$dir" || return 1
+    p=$(tmux display-message -p -t "=$SESSION:0" '#{pane_id}' 2>/dev/null)
+    if [ -z "$p" ]; then
+      p=$(tmux new-window -d -P -F '#{pane_id}' -t "=$SESSION:0" -n claude -c "$dir") || return 1
+    elif [ "$(tmux display-message -p -t "$p" '#{@ag-reserved}')" != 1 ]; then
+      printf '%s\n' "$p"
+      return
+    fi
+  else
+    ensure_session "$HOME" || return 1
+    w=$(project_window "$proj")
+    if [ -n "$w" ]; then
+      p=$(tmux split-window -d -P -F '#{pane_id}' -t "$w" -c "$dir") || return 1
+    else
+      p=$(tmux new-window -d -P -F '#{pane_id}' -t "=$SESSION:" -n "$proj" -c "$dir") || return 1
+      w=$(tmux display-message -p -t "$p" '#{window_id}') || return 1
+    fi
+    borders "$w" || return 1
+    tmux select-layout -t "$w" tiled >/dev/null || return 1
+  fi
+  tmux set-option -p -t "$p" @agent "$name" &&
+    tmux send-keys -t "$p" -l "$cmd" && tmux send-keys -t "$p" Enter || return 1
+  printf '%s\n' "$p"
+)
+jump() {  # $1: pane or window id
+  local s w i
+  read -r s w i < <(tmux display-message -p -t "$1" '#{session_name} #{window_id} #{window_index}') || return 1
+  if [ "$s" != "$SESSION" ] || [ "$i" != 0 ]; then
+    tmux set-window-option -t "$w" window-size latest >/dev/null 2>&1
+  fi
+  tmux select-window -t "$w" || return 1
+  if [[ $1 == %* ]]; then tmux select-pane -t "$1" || return 1; fi
+  if [ -n "${TMUX:-}" ]; then tmux switch-client -t "=$s"; else tmux attach -t "=$s"; fi
+}
+send() {
+  tmux send-keys -t "$1" -l "$2"; tmux send-keys -t "$1" Enter
+  sleep 1; tmux send-keys -t "$1" Enter  # long text can land as a paste; a second Enter submits it
+}
+
+deliver_message() (
+  local name=$1 msg=$2 from= time path tmp preview
+  local dir=$INBOX_ROOT/$1 events=$INBOX_ROOT/$1.events LC_ALL=C.utf8
+  case "$name" in ""|.|..|*/*|*[$'\t\r\n']*) return 1 ;; esac
+  if [ -n "${TMUX_PANE:-}" ]; then
+    from=$(tmux display-message -p -t "$TMUX_PANE" '#{@agent}' 2>/dev/null)
+  fi
+  from=${from:-${AG_FROM:-unknown}}
+  from=${from//[$'\t\r\n']/_}
+  preview=${msg:0:120}
+  preview=${preview//$'\n'/ }
+
+  umask 077
+  mkdir -p -- "$dir" && chmod 700 -- "$INBOX_ROOT" "$dir" || return 1
+  [ ! -e "$events" ] || [ -f "$events" ] || return 1
+  exec 9>>"$events" || return 1
+  flock -x 9 && chmod 600 -- "$events" || return 1
+  time=$(date -u '+%Y-%m-%dT%H:%M:%S.%NZ') || return 1
+  path=$dir/$time-${from//\//_}.txt
+  [ ! -e "$path" ] || return 1
+  tmp=$(mktemp -- "$dir/.message.XXXXXXXXXX") || return 1
+  trap 'rm -f -- "$tmp"' EXIT
+  printf 'From: %s\nTime: %s\n\n%s' "$from" "$time" "$msg" >"$tmp" || return 1
+  mv -T -- "$tmp" "$path" || return 1
+  trap - EXIT
+  if ! printf '%s\t%s\t%s\t%s\n' "$time" "$from" "$path" "$preview" >&9; then
+    rm -f -- "$path"
+    return 1
+  fi
+  printf '%s\n' "$path"
+)
+
+send_message() {
+  local name target path
+  name=$(resolve "$1" inbox) || return 1
+  if inbox_target "$name"; then
+    if path=$(deliver_message "$name" "$2"); then
+      printf 'Delivered to the inbox for %s at %s\n' "$name" "$path"
+      return
+    fi
+    printf 'ag: Could not write to the inbox for %s. Trying tmux delivery.\n' "$name" >&2
+  fi
+  target=$(pane_of "$name")
+  if [ -z "$target" ]; then target=$(project_window "$name"); fi
+  if [ -z "$target" ] && tmux has-session -t "=$name" 2>/dev/null; then target="=$name:"; fi
+  [ -n "$target" ] || { printf 'ag: Could not find %s\n' "$1" >&2; return 1; }
+  send "$target" "$2"
+}
+
+list_inbox() (
+  local count=${1-10} events=$INBOX_ROOT/agent.events
+  [[ $# -le 1 && $count =~ ^[0-9]+$ ]] || { echo 'Usage: ag inbox [N]' >&2; return 1; }
+  [ -e "$events" ] || return 0
+  [ -f "$events" ] || { printf 'ag: Could not read %s\n' "$events" >&2; return 1; }
+  exec 9<"$events" || return 1
+  flock -s 9 || return 1
+  set -o pipefail
+  LC_ALL=C sort -r -k1,1 <&9 | awk -F '\t' -v limit="$count" '
+    NR <= limit {
+      preview = substr($0, length($1) + length($2) + length($3) + 4)
+      printf "%s\t%s\t%s\t%s\n", $2, $1, preview, $3
+    }
+  '
+)
+
+case "${1:-}" in
+  "")
+    awk -F'\t' '!/^#/ && NF>=3 {print $1"\t"$4}' "$REG" | while IFS=$'\t' read -r n note; do
+      if [ -n "$(pane_of "$n")" ] || tmux has-session -t "=$n" 2>/dev/null; then s="Open"; else s=" -  "; fi
+      printf '%-30s %s  %s\n' "$n" "$s" "$note"
+    done ;;
+  --complete)  # word list for the bash completion in ~/.local/share/bash-completion/completions/ag
+    names inbox
+    { names inbox | sed 's/-.*//'; project_windows | awk '{print $3}'; } | sort -u ;;
+  -d) [ "$#" -eq 2 ] || { echo 'Usage: ag -d NAME' >&2; exit 1; }
+      n=$(resolve "$2") || exit 1; start "$n" >/dev/null ;;
+  -k) [ "$#" -eq 2 ] || { echo 'Usage: ag -k NAME' >&2; exit 1; }
+      n=$(resolve "$2") || exit 1
+      p=$(pane_of "$n"); [ -n "$p" ] || { echo "ag: $n is closed" >&2; exit 1; }
+      w=$(tmux display-message -p -t "$p" '#{window_id}') || exit 1
+      tmux kill-pane -t "$p" || exit 1
+      if tmux list-panes -t "$w" >/dev/null 2>&1; then tmux select-layout -t "$w" tiled >/dev/null; fi ;;
+  -m) [ $# -ge 3 ] || { echo "Usage: ag -m NAME MESSAGE" >&2; exit 1; }
+      send_message "$2" "$3" ;;
+  --inbox-only)
+      [ "$#" -eq 2 ] || { echo 'Usage: ag --inbox-only NAME < message' >&2; exit 1; }
+      inbox_target "$2" || { echo 'ag: Not an inbox recipient' >&2; exit 1; }
+      msg=$(cat) && [ -n "$msg" ] || exit 1
+      TMUX_PANE= deliver_message "$2" "$msg" >/dev/null ;;
+  inbox) shift; list_inbox "$@" ;;
+  watch) shift; launcher=$(readlink -f -- "$0") || exit 1
+      exec "${AG_PYTHON:-python3}" "${launcher%/*}/watch.py" --inbox "$INBOX_ROOT/agent" \
+        --cursor-file "$HOME/.config/ag/watch-cursor" "$@" ;;
+  -b) shift; msg="$*"; [ -n "$msg" ] || { echo "Usage: ag -b MESSAGE" >&2; exit 1; }
+      tmux list-panes -a -F '#{pane_id} #{@agent}' | awk 'NF==2' | while read -r p n; do
+        [ "$p" = "${TMUX_PANE:-}" ] && continue
+        inbox_target "$n" && continue
+        send "$p" "$msg"; echo "Copied $n"
+      done ;;
+  -h|--help) [ "$#" -eq 1 ] || { echo 'Usage: ag -h' >&2; exit 1; }
+      sed -n '2,/^[^#]/{ /^#/p; }' "$0" ;;
+  *)
+    if [ "$#" -gt 1 ]; then
+      echo 'ag: unexpected extra argument(s); did you mean: ag -m NAME MESSAGE?' >&2
+      exit 1
+    fi
+    if [ -z "$(row "$1")" ] && [ -z "$(pane_of "$1")" ] && [ "${1#*-}" = "$1" ]; then   # a project name (no "-")
+      w=$(project_window "$1")
+      if [ -n "$w" ]; then jump "$w"; exit $?; fi
+      if grep -q "^$1-" "$REG"; then
+        echo "ag: $1 has no open agents. The following agents can start:" >&2
+        awk -F'\t' -v p="$1-" 'index($1,p)==1 {print "  "$1"\t"$4}' "$REG" >&2; exit 1
+      fi
+      echo "ag: Unknown name $1" >&2; exit 1
+    fi
+    n=$(resolve "$1") || exit 1
+    p=$(start "$n") && jump "$p" ;;
+esac

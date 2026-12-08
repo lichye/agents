@@ -1,0 +1,4 @@
+interface:
+  display_name: "Design Engineering Project"
+  short_description: "Discuss architecture and write implementation-ready specs"
+  default_prompt: "Use $design-engineering-project to understand this project, discuss its architecture and I/O, and draft its spec and development plan."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Delegate to Claude"
+  short_description: "Create bounded and verifiable Claude worker prompts"
+  default_prompt: "Use $delegate-to-claude to prepare and review a bounded Claude Code task."

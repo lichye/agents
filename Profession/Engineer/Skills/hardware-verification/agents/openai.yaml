@@ -1,0 +1,4 @@
+interface:
+  display_name: "Hardware Verification"
+  short_description: "Structure and prove readable RTL formal benchmarks"
+  default_prompt: "Use $hardware-verification to structure this RTL proof and verify it with layered k-induction."

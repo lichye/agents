@@ -1,0 +1,4 @@
+interface:
+  display_name: "Academic Correspondence"
+  short_description: "Draft concise academic emails and colleague messages"
+  default_prompt: "Use $write-academic-correspondence to draft this email or short professional message in the user's style."

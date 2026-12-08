@@ -1,0 +1,4 @@
+interface:
+  display_name: "LaTeX Paper Editing"
+  short_description: "Edit Overleaf-synced papers with verified minimal diffs"
+  default_prompt: "Use $latex-paper-editing to update this LaTeX paper and prepare copy-pasteable Overleaf changes."

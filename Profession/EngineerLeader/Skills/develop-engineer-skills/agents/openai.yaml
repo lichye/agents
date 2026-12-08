@@ -1,0 +1,4 @@
+interface:
+  display_name: "Develop Engineer Skills"
+  short_description: "Create and improve reusable Engineer profession skills"
+  default_prompt: "Use $develop-engineer-skills to design or improve a reusable skill for the Engineer profession."

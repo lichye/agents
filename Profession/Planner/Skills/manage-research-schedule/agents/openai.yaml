@@ -1,0 +1,4 @@
+interface:
+  display_name: "Research Schedule Management"
+  short_description: "Maintain concise research deadline and admin plans"
+  default_prompt: "Use $manage-research-schedule to update my current research and administrative plan."

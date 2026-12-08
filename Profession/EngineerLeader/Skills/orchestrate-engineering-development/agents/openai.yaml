@@ -1,0 +1,4 @@
+interface:
+  display_name: "Orchestrate Engineering Development"
+  short_description: "Organize tiered agents to implement and verify a plan"
+  default_prompt: "Use $orchestrate-engineering-development to organize implementation and testing for the approved development plan."

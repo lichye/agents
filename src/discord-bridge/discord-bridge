@@ -1,0 +1,3 @@
+#!/bin/sh
+app=$HOME/.local/share/discord-bridge
+exec "$app/venv/bin/python" -I -B "$app/bridge.py" "$@"
