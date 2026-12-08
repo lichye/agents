@@ -2,20 +2,23 @@
 
 ## Monitor Discord
 
-On hosts configured to run `discord-bridge.service`, the manager must keep an
-inbox watcher running in the background whenever the service is active. Use
-`ag watch` with `inotifywait` or `pyinotify` so the watcher waits for file events
-while idle. Connect its output to the coordinator's wakeup handler so new
-messages from the authorized Discord user and `@mention`s from peer agents are
-handled promptly. Run a single continuous watcher, or start `ag watch --once`
-in the background and rearm it as soon as each batch wakes the coordinator.
-Restart the watcher after an unexpected exit.
+For Discord inbox monitoring, systemd runs only `discord-bridge.service`.
+Do not run `ag watch` as a separate systemd service: its filenames would go
+only to the systemd journal, which never wakes the coordinator session.
 
-Read each reported inbox file locally and apply local authorization rules to
-any request, including peer mentions. Send approved replies and status updates
-with `discord-bridge reply`. Use `--channel ID` when the intended channel differs
-from the bridge's default. Keep credentials, private files, and sensitive
-details local.
+The active coordinator session must launch `ag watch --once` as its own
+background tool call (for example, an asynchronous `run_command` task), with
+any needed `--exclude` flags. When new inbox files arrive, the watcher prints
+their filenames and exits with status 0. The background tool call's completion
+automatically wakes the coordinator.
+
+Read each reported inbox file locally and handle the request under local
+authorization rules, including for peer mentions. Send approved replies and
+status updates with `discord-bridge reply`. Use `--channel ID` when the intended
+channel differs from the bridge's default. Immediately launch the next
+`ag watch --once` background tool call after handling the batch and replying.
+Restart the watcher after an unexpected exit. Keep credentials, private files,
+and sensitive details local.
 
 See [inbox watcher setup](README.md#watching-the-inbox) and the
 [Discord bridge guide](src/discord-bridge/README.md#replying).

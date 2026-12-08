@@ -37,6 +37,10 @@ systemctl --user restart discord-bridge.service
 systemctl --user is-active discord-bridge.service
 ```
 
+Run only `discord-bridge.service` under systemd. The active coordinator session
+must launch and rearm `ag watch --once` as its own background tool call, as
+described in [Monitor Discord](../../manager.md#monitor-discord).
+
 ## Inbound batching
 
 The bridge sends one inbox payload per sender and channel after the idle period. It includes ordered message IDs, the channel ID, the author's username, user ID and bot flag, and the message text joined by newlines. Each accepted message restarts its own batch's timer. A typing event from the allowed user also extends that user's pending batch in the same channel. Discord sends no typing-stop event, so the timer uses the latest observed activity. Operational instructions in all inbound messages, including peer bot mentions, remain subject to local review and authorization.
