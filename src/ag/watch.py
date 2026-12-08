@@ -208,7 +208,15 @@ def arm(inbox):
     return SleepWaiter()
 
 
-def watch(inbox, cursor, excludes, once, out, arm=arm):
+def watch(inbox, cursor, excludes, once, out, arm=arm, handle=None, limit=None):
+    """Pass each new sorted batch to handle (default: print it to out), then save the cursor.
+
+    The cursor advances only after handle returns; if it raises, the batch stays pending.
+    """
+    def emit(batch):
+        out.write("".join(n + "\n" for n in batch))
+        out.flush()
+    handle = handle or emit
     seen, waiter = cursor.seen, None
     try:
         while True:
@@ -218,11 +226,10 @@ def watch(inbox, cursor, excludes, once, out, arm=arm):
                 waiter = arm(inbox)
             names = scan(inbox)
             batch = sorted(n for n in names - seen
-                           if not any(fnmatch.fnmatchcase(n, g) for g in excludes))
+                           if not any(fnmatch.fnmatchcase(n, g) for g in excludes))[:limit]
             if batch:
-                out.write("".join(n + "\n" for n in batch))
-                out.flush()
-                # Only after a successful flush; forget files that have left the inbox.
+                handle(batch)
+                # Only after the handler succeeded; forget files that have left the inbox.
                 seen = (seen & names) | set(batch)
                 stops = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
                 mask = signal.pthread_sigmask(signal.SIG_BLOCK, stops)  # stop after saving, not during

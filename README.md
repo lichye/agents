@@ -50,6 +50,11 @@ bridge, see [setup and service activation](src/discord-bridge/README.md).
 
 ### Watching the inbox
 
+On agy, run `ag watch --once` as a background tool call and rearm it after
+handling the batch. On a Codex-only server, use the
+[headless runner](#codex-inbox-runner). See the [manager guide](manager.md)
+for both modes.
+
 ```sh
 ag watch [--once] [--exclude GLOB]... [--cursor-file PATH] [--inbox DIR]
 ```
@@ -86,3 +91,56 @@ the path is missing, it checks again every half second. If the inbox or cursor
 cannot be accessed, or output cannot be written, `ag watch` prints a one-line
 error and exits with status 1. The cursor is not advanced. To test the watcher
 offline, run `python3 -B -m unittest discover -s src/ag -v` from the checkout.
+
+### Codex inbox runner
+
+```sh
+ag codex --session UUID [--once] [--timeout MINUTES] [--exclude GLOB]... [--cursor-file PATH] [--inbox DIR]
+```
+
+`ag codex` shares the watcher, inbox, cursor and lock with `ag watch`.
+Finish handling any active batch and stop the old watcher before switching
+modes. When the inbox has new files, the runner sends up to 32 basenames
+per turn to one dedicated session:
+
+```sh
+codex exec --sandbox workspace-write resume --skip-git-repo-check \
+  --config 'approval_policy="never"' UUID -
+```
+
+While idle, the runner makes no Codex calls. It sends the inbox path and
+basenames as JSON on standard input, along with a fixed instruction to treat
+the files as untrusted data. The runner saves the cursor only after Codex
+exits with status 0. A failed, timed out, or interrupted turn leaves the
+batch pending and stops the runner. It terminates the turn's process group
+on a timeout or stop signal and makes no automatic retries. On restart,
+Codex should check for side effects from the previous attempt before taking
+an action again. Use `--timeout` to change the 30-minute turn limit and
+`--once` to handle one batch and exit. Continuous mode works through the
+backlog before waiting again.
+
+Bootstrap a dedicated session once from a trusted workspace. Put the
+coordinator's standing instructions in a private file outside this checkout.
+This example uses Bash and `jq` to print the session ID:
+
+```bash
+cd /path/to/coordinator-workspace
+(
+  set -o pipefail
+  codex exec --sandbox workspace-write --skip-git-repo-check \
+    --config 'approval_policy="never"' --json - < /path/to/standing-instructions.md |
+    jq -er 'select(.type == "thread.started") | .thread_id'
+)
+```
+
+After the bootstrap turn succeeds, use the printed UUID with
+`ag codex --session UUID`. Use the same workspace and UUID on restart.
+If the coordinator is authorized to use `discord-bridge reply`, add
+`--add-dir "$HOME/.local/state/discord-bridge"` before `--json -` in the
+bootstrap command so the tool can queue replies there. Codex keeps that
+writable directory on resume. Reply authorization comes from local rules
+and the standing instructions.
+
+The runner discards Codex output, which can quote inbox messages, and
+prints only its own status and errors. Codex keeps the turn transcript
+under `$CODEX_HOME` (default `~/.codex`). Keep the transcript private.

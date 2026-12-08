@@ -37,9 +37,9 @@ systemctl --user restart discord-bridge.service
 systemctl --user is-active discord-bridge.service
 ```
 
-Run only `discord-bridge.service` under systemd. The active coordinator session
-must launch and rearm `ag watch --once` as its own background tool call, as
-described in [Monitor Discord](../../manager.md#monitor-discord).
+`discord-bridge.service` delivers messages to the local inbox. For wakeups,
+choose either the agy background watcher or the Codex-only runner in the
+[manager guide](../../manager.md#monitor-discord).
 
 ## Inbound batching
 
