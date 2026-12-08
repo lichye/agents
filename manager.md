@@ -2,6 +2,12 @@
 
 ## Monitor Discord
 
+Connect Discord directly to the active coordinator through `ag agy` or
+`ag codex`. The same coordinator must manage the tmux workers, track tasks
+and repositories, relay decisions, and carry out and verify real work. Do not
+run a standalone chatbot or dummy LLM responder behind `discord-bridge` just
+to chat with the user.
+
 For Discord, `discord-bridge.service` delivers messages to the inbox.
 Choose one of the two wakeup modes below. Both share the default watch cursor
 and its lock. A standalone watcher that writes to the systemd journal
