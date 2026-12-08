@@ -50,16 +50,17 @@ bridge, see [setup and service activation](src/discord-bridge/README.md).
 
 ### Watching the inbox
 
-On agy, run `ag watch --once` as a background tool call and rearm it after
+On agy, run `ag agy --once` as a background tool call and rearm it after
 handling the batch. On a Codex-only server, use the
 [headless runner](#codex-inbox-runner). See the [manager guide](manager.md)
 for both modes.
 
 ```sh
-ag watch [--once] [--exclude GLOB]... [--cursor-file PATH] [--inbox DIR]
+ag agy [--once] [--exclude GLOB]... [--cursor-file PATH] [--inbox DIR]
 ```
 
-`ag watch` prints the basenames of new `.txt` messages in the `agent` inbox
+`ag watch` remains an alias with the same options, inbox, and cursor.
+`ag agy` prints the basenames of new `.txt` messages in the `agent` inbox
 (`~/.config/ag/inbox/agent`), sorted, one per line. The first run prints the
 existing backlog; later runs catch up on messages that arrived while no
 watcher was running. Dotfiles, in-progress temporary files, and other names
@@ -79,7 +80,7 @@ one watcher per cursor. A damaged cursor, or one made for another inbox, is
 reported as an error instead of being reset. To start over, move it aside;
 the next run prints every current message again.
 
-`ag watch` runs `src/ag/watch.py` with `python3` (set `AG_PYTHON` to choose
+`ag agy` runs `src/ag/watch.py` with `python3` (set `AG_PYTHON` to choose
 another interpreter). It needs only the standard library of Python 3.9 or
 later. To sleep until a message arrives, it uses `inotifywait` (from
 inotify-tools) if it is on `PATH`, otherwise the `pyinotify` module if
@@ -88,7 +89,7 @@ source it still rescans every 60 seconds, so a missed event delays a message
 but cannot hold it indefinitely. If the inbox directory is moved, deleted or
 replaced, the watcher starts watching the directory now at that path. While
 the path is missing, it checks again every half second. If the inbox or cursor
-cannot be accessed, or output cannot be written, `ag watch` prints a one-line
+cannot be accessed, or output cannot be written, `ag agy` prints a one-line
 error and exits with status 1. The cursor is not advanced. To test the watcher
 offline, run `python3 -B -m unittest discover -s src/ag -v` from the checkout.
 
@@ -98,7 +99,7 @@ offline, run `python3 -B -m unittest discover -s src/ag -v` from the checkout.
 ag codex --session UUID [--once] [--timeout MINUTES] [--exclude GLOB]... [--cursor-file PATH] [--inbox DIR]
 ```
 
-`ag codex` shares the watcher, inbox, cursor and lock with `ag watch`.
+`ag codex` shares the watcher, inbox, cursor and lock with `ag agy`.
 Finish handling any active batch and stop the old watcher before switching
 modes. When the inbox has new files, the runner sends up to 32 basenames
 per turn to one dedicated session:

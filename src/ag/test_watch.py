@@ -1,4 +1,4 @@
-"""Offline tests for `ag watch`. Run: python3 -B -m unittest discover -s src/ag -v"""
+"""Offline tests for `ag agy` and `ag watch`. Run: python3 -B -m unittest discover -s src/ag -v"""
 
 import io
 import json
@@ -260,6 +260,22 @@ class BackendTests(Base):
 
 
 class WiringTests(Base):
+    def test_ag_agy_shares_the_default_watch_cursor(self):
+        inbox = self.root / ".config" / "ag" / "inbox" / "agent"
+        inbox.mkdir(parents=True)
+        env = {**os.environ, "HOME": str(self.root), "AG_PYTHON": sys.executable}
+        for subcommand, name, options in (("watch", "first.txt", []),
+                                          ("agy", "next.txt", ["--exclude", "skip-*"])):
+            with self.subTest(subcommand=subcommand):
+                (inbox / name).write_text("sample\n")
+                if options:
+                    (inbox / "skip-test.txt").write_text("sample\n")
+                done = subprocess.run([str(HERE / "ag"), subcommand, "--once", *options],
+                                      env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual((done.returncode, done.stdout, done.stderr), (0, f"{name}\n", ""))
+        cursor = json.loads((self.root / ".config" / "ag" / "watch-cursor").read_text())
+        self.assertEqual((cursor["inbox"], cursor["seen"]), (str(inbox), ["first.txt", "next.txt"]))
+
     def test_ag_watch_through_symlink(self):
         """Runs the real ag through a symlink, as installed; checks output, cursor and short errors."""
         cursor = self.cursor_path

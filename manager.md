@@ -4,18 +4,18 @@
 
 For Discord, `discord-bridge.service` delivers messages to the inbox.
 Choose one of the two wakeup modes below. Both share the default watch cursor
-and its lock. A standalone `ag watch` that writes to the systemd journal
+and its lock. A standalone watcher that writes to the systemd journal
 cannot wake a coordinator.
 
-**agy: background `ag watch --once`.** The agy coordinator launches
-`ag watch --once` as a background tool call (for example, an asynchronous
+**agy: background `ag agy --once`.** The agy coordinator launches
+`ag agy --once` as a background tool call (for example, an asynchronous
 `run_command` task), with any needed `--exclude` flags. When new inbox files
 arrive, the watcher prints their filenames and exits with status 0. Completing
 the background call wakes the coordinator. Immediately launch the next
-`ag watch --once` background tool call after handling the batch and replying.
-Restart the watcher after an unexpected exit.
+`ag agy --once` background tool call after handling the batch and replying.
+Restart the watcher after an unexpected exit. `ag watch` remains an alias.
 
-**Codex-only `ag codex`.** For a coordinator that runs only as Codex, bootstrap
+**Codex: headless `ag codex`.** For a coordinator that runs only as Codex, bootstrap
 one dedicated session by hand and start `ag codex --session UUID` from its
 trusted workspace. Each batch of up to 32 files becomes one
 `codex exec resume` turn in that session. The cursor advances only when the

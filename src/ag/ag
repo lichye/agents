@@ -8,9 +8,10 @@
 #   ag -m NAME MESSAGE  deliver to NAME's inbox or send to its tmux pane, window or session
 #   ag --inbox-only NAME  deliver stdin to NAME's inbox; never send to tmux
 #   ag inbox [N]        list the latest N messages for agent (default 10, newest first)
-#   ag watch [--once] [--exclude GLOB]... [--cursor-file PATH] [--inbox DIR]
+#   ag agy [--once] [--exclude GLOB]... [--cursor-file PATH] [--inbox DIR]
 #                       print new message basenames in agent's inbox, sorted, one per line;
 #                       --once waits for one nonempty batch, prints it and exits
+#   ag watch            backward-compatible alias for ag agy
 #   ag codex --session UUID [--once] [--timeout MINUTES] [--exclude GLOB]...
 #            [--cursor-file PATH] [--inbox DIR]
 #                       resume one Codex session in the current directory with each new batch;
@@ -24,7 +25,7 @@
 # List inbox recipients one per line in ~/.config/ag/inbox-targets (default agent).
 # Inbox messages and their .events logs live in ~/.config/ag/inbox.
 # Inbox listing columns are sender, time, preview and path, separated by tabs.
-# ag watch remembers printed messages in ~/.config/ag/watch-cursor (mode 0600) and runs
+# ag agy remembers printed messages in ~/.config/ag/watch-cursor (mode 0600) and runs
 # watch.py (ag codex: codex_loop.py) beside the resolved ag with ${AG_PYTHON:-python3}.
 set -u
 REG=${AG_REGISTRY:-$HOME/.config/ag/sessions.tsv}
@@ -223,9 +224,9 @@ case "${1:-}" in
       msg=$(cat) && [ -n "$msg" ] || exit 1
       TMUX_PANE= deliver_message "$2" "$msg" >/dev/null ;;
   inbox) shift; list_inbox "$@" ;;
-  watch|codex) script=watch.py; [ "$1" = codex ] && script=codex_loop.py
+  agy|watch|codex) subcommand=$1; script=watch.py; [ "$subcommand" = codex ] && script=codex_loop.py
       shift; launcher=$(readlink -f -- "$0") || exit 1
-      exec "${AG_PYTHON:-python3}" -B "${launcher%/*}/$script" --inbox "$INBOX_ROOT/agent" \
+      AG_WATCH_COMMAND=$subcommand exec "${AG_PYTHON:-python3}" -B "${launcher%/*}/$script" --inbox "$INBOX_ROOT/agent" \
         --cursor-file "$HOME/.config/ag/watch-cursor" "$@" ;;
   -b) shift; msg="$*"; [ -n "$msg" ] || { echo "Usage: ag -b MESSAGE" >&2; exit 1; }
       tmux list-panes -a -F '#{pane_id} #{@agent}' | awk 'NF==2' | while read -r p n; do

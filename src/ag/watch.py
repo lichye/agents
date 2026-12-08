@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print new inbox message basenames, one per line, and remember them in a cursor.
 
-Used by `ag watch`. Standard library only (Python 3.9+). Uses inotifywait or
+Used by `ag agy` and `ag watch`. Standard library only (Python 3.9+). Uses inotifywait or
 pyinotify when available to block until something changes, and falls back to
 sleeping between scans.
 """
@@ -247,8 +247,9 @@ def watch(inbox, cursor, excludes, once, out, arm=arm, handle=None, limit=None):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="ag watch", usage=(
-        "ag watch [--once] [--exclude GLOB]... [--cursor-file PATH] [--inbox DIR]"), description=(
+    prog = "ag agy" if os.environ.get("AG_WATCH_COMMAND") == "agy" else "ag watch"
+    p = argparse.ArgumentParser(prog=prog, usage=(
+        "%(prog)s [--once] [--exclude GLOB]... [--cursor-file PATH] [--inbox DIR]"), description=(
         "Print the basenames of new inbox messages, sorted, one per line. "
         "A message counts as seen once it has been printed."))
     p.add_argument("--once", action="store_true", help="wait for one nonempty batch, print it and exit")
@@ -273,7 +274,7 @@ def main(argv=None):
     except BrokenPipeError:
         status = 141
     except (WatchError, OSError) as e:  # inbox or cursor access, or writing the output
-        print(f"ag watch: {e}", file=sys.stderr)
+        print(f"{prog}: {e}", file=sys.stderr)
         status = 1
     else:
         return 0

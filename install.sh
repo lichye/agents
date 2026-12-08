@@ -1,7 +1,7 @@
 #!/bin/sh
 # Link ~/.local/bin/ag to this checkout; --discord-bridge also installs the Discord bridge.
 # Service activation stays manual (see src/discord-bridge/README.md).
-# `ag watch` runs src/ag/watch.py through the link. Python 3.9+ is required;
+# `ag agy` runs src/ag/watch.py through the link. Python 3.9+ is required;
 # inotifywait or pyinotify are optional. Never creates or resets the inbox or watch cursor.
 set -eu
 case "$#:$*" in
@@ -15,7 +15,7 @@ mkdir -p "$HOME/.local/bin"
 ln -sfnT "$repo/src/ag/ag" "$HOME/.local/bin/ag"
 echo "Linked ~/.local/bin/ag to $repo/src/ag/ag"
 command -v "${AG_PYTHON:-python3}" >/dev/null ||
-    echo "Note: ag watch needs ${AG_PYTHON:-python3} (Python 3.9 or later)" >&2
+    echo "Note: ag agy needs ${AG_PYTHON:-python3} (Python 3.9 or later)" >&2
 [ -n "$bridge" ] || exit 0
 
 src=$repo/src/discord-bridge
